@@ -30,6 +30,8 @@ interface FloatingText {
   life: number;
   maxLife: number;
   vy: number;
+  key?: TKey;
+  vars?: Record<string, string | number>;
 }
 
 interface PointerDrag {
@@ -890,7 +892,7 @@ export class GameScene extends Phaser.Scene {
     if (kind === 'weapon') {
       if (this.weapon < 3) {
         this.weapon++;
-        this.showFloat(pickup.x, pickup.y - 14, t('float.weaponUp'), '#34e8ff');
+        this.showFloat(pickup.x, pickup.y - 14, t('float.weaponUp'), '#34e8ff', 'float.weaponUp');
       } else {
         this.addScore(300);
         this.showFloat(pickup.x, pickup.y - 14, '+300', '#34e8ff');
@@ -899,7 +901,7 @@ export class GameScene extends Phaser.Scene {
     } else if (kind === 'shield') {
       if (!this.shield) {
         this.shield = true;
-        this.showFloat(pickup.x, pickup.y - 14, t('float.shield'), '#5affa8');
+        this.showFloat(pickup.x, pickup.y - 14, t('float.shield'), '#5affa8', 'float.shield');
         this.showRing(this.player.x, this.player.y, 0.4, 0x5affa8, 420);
       } else {
         this.addScore(400);
@@ -909,7 +911,7 @@ export class GameScene extends Phaser.Scene {
     } else {
       if (this.bombs < 5) {
         this.bombs++;
-        this.showFloat(pickup.x, pickup.y - 14, t('float.bombUp'), '#ffd93d');
+        this.showFloat(pickup.x, pickup.y - 14, t('float.bombUp'), '#ffd93d', 'float.bombUp');
       } else {
         this.addScore(300);
         this.showFloat(pickup.x, pickup.y - 14, '+300', '#ffd93d');
@@ -931,7 +933,7 @@ export class GameScene extends Phaser.Scene {
       this.invulnUntil = this.gameTime + 1300;
       this.shieldRing.setVisible(false);
       this.showRing(this.player.x, this.player.y, 0.5, 0x5affa8, 480);
-      this.showFloat(this.player.x, this.player.y - 40, t('float.shieldDown'), '#5affa8');
+      this.showFloat(this.player.x, this.player.y - 40, t('float.shieldDown'), '#5affa8', 'float.shieldDown');
       this.cameras.main.flash(110, 90, 255, 180, false);
       this.cameras.main.shake(160, 0.006);
       audio.play('shield', 0.7);
@@ -948,7 +950,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.flash(160, 255, 70, 90, false);
     this.spawnExplosion(this.player.x, this.player.y, 1.5);
     this.clearBulletsNear(this.player.x, this.player.y, 250);
-    this.showFloat(this.player.x, this.player.y - 46, t('float.hit'), '#ff5c7a');
+    this.showFloat(this.player.x, this.player.y - 46, t('float.hit'), '#ff5c7a', 'float.hit');
     this.updateStatsHud();
 
     if (this.lives <= 0) {
@@ -1005,7 +1007,7 @@ export class GameScene extends Phaser.Scene {
     for (const enemy of targets) this.damageEnemy(enemy, 160);
     if (this.bossAlive) this.damageBoss(220);
     this.updateStatsHud();
-    this.showFloat(this.player.x, this.player.y - 70, t('float.bomb'), '#ffd93d');
+    this.showFloat(this.player.x, this.player.y - 70, t('float.bomb'), '#ffd93d', 'float.bomb');
   }
 
   /* ------------------------------------------------------------------ */
@@ -1213,7 +1215,9 @@ export class GameScene extends Phaser.Scene {
       this.cameras.main.shake(300, 0.01);
       this.cameras.main.flash(130, 255, 120, 255, false);
       this.showRing(boss.x, boss.y, 0.7, 0xff4fd8, 600);
-      this.showFloat(boss.x, boss.y + 80, t('banner.phase', { n: phase }), '#ff9bf0');
+      this.showFloat(boss.x, boss.y + 80, t('banner.phase', { n: phase }), '#ff9bf0', 'banner.phase', {
+        n: phase
+      });
       audio.play('warning', 1.25);
     }
 
@@ -1379,7 +1383,14 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private showFloat(x: number, y: number, content: string, color: string): void {
+  private showFloat(
+    x: number,
+    y: number,
+    content: string,
+    color: string,
+    key?: TKey,
+    vars?: Record<string, string | number>
+  ): void {
     let item: FloatingText | undefined = this.floatPool.find((f) => f.life <= 0);
     if (!item) {
       item = this.floatPool[this.floatIndex % this.floatPool.length];
@@ -1388,6 +1399,8 @@ export class GameScene extends Phaser.Scene {
     item.life = 0.8;
     item.maxLife = 0.8;
     item.vy = 56;
+    item.key = key;
+    item.vars = vars;
     item.txt
       .setPosition(x, y)
       .setText(content)
@@ -1519,6 +1532,9 @@ export class GameScene extends Phaser.Scene {
     }
     if (this.banner.visible && this.bannerKey) {
       this.banner.setText(t(this.bannerKey, this.bannerVars));
+    }
+    for (const item of this.floatPool) {
+      if (item.life > 0 && item.key) item.txt.setText(t(item.key, item.vars));
     }
     this.panelRefresh?.();
   }
