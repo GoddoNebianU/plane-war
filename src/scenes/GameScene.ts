@@ -5,7 +5,8 @@ import { createNoise2D } from 'simplex-noise';
 import { audio } from '../audio';
 import { GAME_HEIGHT, GAME_WIDTH, createBackground, type Background } from '../background';
 import { Bullet, Enemy, Pickup, type EnemyKind, type PickupKind } from '../entities';
-import { addText, makeButton, textStyle } from '../ui';
+import { onLangChange, t, type TKey } from '../i18n';
+import { addText, makeButton, makeLangToggle, setButtonLabel, textStyle } from '../ui';
 
 const W = GAME_WIDTH;
 const H = GAME_HEIGHT;
@@ -103,6 +104,7 @@ export class GameScene extends Phaser.Scene {
 
   private pointer: PointerDrag = { active: false, offsetX: 0, offsetY: 0, targetX: 0, targetY: 0 };
 
+  private scoreLabel!: Phaser.GameObjects.Text;
   private scoreText!: Phaser.GameObjects.Text;
   private highText!: Phaser.GameObjects.Text;
   private waveText!: Phaser.GameObjects.Text;
@@ -113,6 +115,7 @@ export class GameScene extends Phaser.Scene {
   private barG!: Phaser.GameObjects.Graphics;
   private bossName!: Phaser.GameObjects.Text;
   private bombG!: Phaser.GameObjects.Graphics;
+  private bombLabelText!: Phaser.GameObjects.Text;
   private bombCountText!: Phaser.GameObjects.Text;
   private bombButton!: Phaser.GameObjects.Container;
   private pauseText!: Phaser.GameObjects.Text;
@@ -122,6 +125,12 @@ export class GameScene extends Phaser.Scene {
   private hint!: Phaser.GameObjects.Text;
   private pausePanel?: Phaser.GameObjects.Container;
   private endPanel?: Phaser.GameObjects.Container;
+  private warningTitle!: Phaser.GameObjects.Text;
+  private warningSub!: Phaser.GameObjects.Text;
+  private bannerKey?: TKey;
+  private bannerVars?: Record<string, string | number>;
+  private panelRefresh?: () => void;
+  private langUnsub?: () => void;
   private endReady = false;
   private floatPool: FloatingText[] = [];
   private floatIndex = 0;
@@ -158,6 +167,9 @@ export class GameScene extends Phaser.Scene {
     this.endReady = false;
     this.pausePanel = undefined;
     this.endPanel = undefined;
+    this.panelRefresh = undefined;
+    this.bannerKey = undefined;
+    this.bannerVars = undefined;
     this.boss = undefined;
     this.bossAura = undefined;
     this.bossCollider = undefined;
@@ -184,11 +196,13 @@ export class GameScene extends Phaser.Scene {
     this.createHud();
     this.createCollisions();
     this.bindInput();
+    this.langUnsub?.();
+    this.langUnsub = onLangChange(() => this.refreshLanguage());
 
     this.cameras.main.fadeIn(350, 0, 0, 0);
-    this.showBanner('GET READY', 0x8ff6ff, 34);
+    this.showBanner('banner.ready', 0x8ff6ff, 34);
     this.waveTimer = this.gameTime + 1800;
-    this.waveText.setText('WAVE 1 / ' + MAX_WAVES);
+    this.waveText.setText(this.waveLabel());
     audio.duckMusic(false);
     audio.startMusic();
 
@@ -345,20 +359,20 @@ export class GameScene extends Phaser.Scene {
     hud.fillStyle(0xff4fd8, 0.5).fillRect(0, 0, 46, 2);
     hud.fillStyle(0x39f5ff, 0.5).fillRect(W - 46, 0, 46, 2);
 
-    addText(this, 16, 8, 'SCORE', 10, '#7fb8c9').setLetterSpacing(2).setDepth(105);
+    this.scoreLabel = addText(this, 16, 8, t('hud.score'), 10, '#7fb8c9').setLetterSpacing(2).setDepth(105);
     this.scoreText = addText(this, 16, 18, '0000000', 26, '#ffffff').setDepth(105);
     this.highText = addText(
       this,
       16,
       52,
-      'HI ' + this.highScore.toString().padStart(7, '0'),
+      t('hud.high', { score: this.highScore.toString().padStart(7, '0') }),
       11,
       '#ffd93d'
     )
       .setLetterSpacing(1)
       .setDepth(105);
 
-    this.waveText = addText(this, W / 2, 12, 'WAVE 1 / 6', 12, '#bff8ff', 0.5)
+    this.waveText = addText(this, W / 2, 12, t('hud.wave', { n: 1, max: MAX_WAVES }), 12, '#bff8ff', 0.5)
       .setLetterSpacing(2)
       .setDepth(105);
 
@@ -369,11 +383,11 @@ export class GameScene extends Phaser.Scene {
         .setDepth(105);
       this.lifeIcons.push(icon);
     }
-    this.weaponText = addText(this, W - 16, 52, 'WPN LV 1', 11, '#9ff6ff', 1, 0.5)
+    this.weaponText = addText(this, W - 16, 52, t('hud.weapon', { n: 1 }), 11, '#9ff6ff', 1, 0.5)
       .setLetterSpacing(1)
       .setDepth(105);
 
-    this.shieldText = addText(this, W / 2, 50, 'SHIELD ONLINE', 11, '#5affa8', 0.5)
+    this.shieldText = addText(this, W / 2, 50, t('hud.shieldOnline'), 11, '#5affa8', 0.5)
       .setLetterSpacing(2)
       .setVisible(false)
       .setDepth(106);
@@ -384,16 +398,16 @@ export class GameScene extends Phaser.Scene {
       .setDepth(106);
 
     this.barG = this.add.graphics().setDepth(104);
-    this.bossName = addText(this, W / 2, 86, 'DREADNOUGHT', 10, '#ff9bf0', 0.5)
+    this.bossName = addText(this, W / 2, 86, t('boss.name'), 10, '#ff9bf0', 0.5)
       .setLetterSpacing(3)
       .setVisible(false)
       .setDepth(106);
 
     this.bombG = this.add.graphics();
     this.bombButton = this.add.container(W - 58, H - 68, [this.bombG]).setDepth(110);
-    const bombLabel = addText(this, 0, -8, 'BOMB', 12, '#ffe98a', 0.5).setLetterSpacing(1);
+    this.bombLabelText = addText(this, 0, -8, t('hud.bomb'), 12, '#ffe98a', 0.5).setLetterSpacing(1);
     this.bombCountText = addText(this, 0, 10, '×3', 13, '#ffffff', 0.5);
-    this.bombButton.add([bombLabel, this.bombCountText]);
+    this.bombButton.add([this.bombLabelText, this.bombCountText]);
     this.bombButton
       .setSize(72, 72)
       .setInteractive({
@@ -403,7 +417,7 @@ export class GameScene extends Phaser.Scene {
       })
       .on('pointerdown', () => this.useBomb());
 
-    this.pauseText = addText(this, 12, H - 32, 'II  PAUSE', 11, '#78a3b8')
+    this.pauseText = addText(this, 12, H - 32, t('hud.pause'), 11, '#78a3b8')
       .setPadding(8, 10, 8, 10)
       .setInteractive({ useHandCursor: true })
       .setLetterSpacing(1)
@@ -424,7 +438,7 @@ export class GameScene extends Phaser.Scene {
       this,
       W / 2 - 34,
       H - 58,
-      'DRAG / WASD MOVE  ·  X BOMB',
+      t('hud.hint'),
       9,
       '#5f7f91',
       0.5
@@ -451,9 +465,9 @@ export class GameScene extends Phaser.Scene {
     const frame = this.add.graphics();
     frame.fillStyle(0x1a000a, 0.85).fillRoundedRect(-170, -44, 340, 88, 8);
     frame.lineStyle(2, 0xff3b5c, 0.9).strokeRoundedRect(-170, -44, 340, 88, 8);
-    const label = addText(this, 0, -12, 'WARNING', 42, '#ff3b5c', 0.5).setLetterSpacing(4);
-    const sub = addText(this, 0, 22, 'DREADNOUGHT APPROACHING', 12, '#ffb3c0', 0.5).setLetterSpacing(3);
-    group.add([glow, frame, label, sub]);
+    this.warningTitle = addText(this, 0, -12, t('warning.title'), 42, '#ff3b5c', 0.5).setLetterSpacing(4);
+    this.warningSub = addText(this, 0, 22, t('warning.sub'), 12, '#ffb3c0', 0.5).setLetterSpacing(3);
+    group.add([glow, frame, this.warningTitle, this.warningSub]);
     return group;
   }
 
@@ -506,6 +520,9 @@ export class GameScene extends Phaser.Scene {
     this.input.off('pointerupoutside', this.onPointerUp);
     gsap.killTweensOf(this.children.list);
     audio.duckMusic(false);
+    this.langUnsub?.();
+    this.langUnsub = undefined;
+    this.panelRefresh = undefined;
   }
 
   /* ------------------------------------------------------------------ */
@@ -873,7 +890,7 @@ export class GameScene extends Phaser.Scene {
     if (kind === 'weapon') {
       if (this.weapon < 3) {
         this.weapon++;
-        this.showFloat(pickup.x, pickup.y - 14, 'WEAPON UP', '#34e8ff');
+        this.showFloat(pickup.x, pickup.y - 14, t('float.weaponUp'), '#34e8ff');
       } else {
         this.addScore(300);
         this.showFloat(pickup.x, pickup.y - 14, '+300', '#34e8ff');
@@ -882,7 +899,7 @@ export class GameScene extends Phaser.Scene {
     } else if (kind === 'shield') {
       if (!this.shield) {
         this.shield = true;
-        this.showFloat(pickup.x, pickup.y - 14, 'SHIELD', '#5affa8');
+        this.showFloat(pickup.x, pickup.y - 14, t('float.shield'), '#5affa8');
         this.showRing(this.player.x, this.player.y, 0.4, 0x5affa8, 420);
       } else {
         this.addScore(400);
@@ -892,7 +909,7 @@ export class GameScene extends Phaser.Scene {
     } else {
       if (this.bombs < 5) {
         this.bombs++;
-        this.showFloat(pickup.x, pickup.y - 14, 'BOMB +1', '#ffd93d');
+        this.showFloat(pickup.x, pickup.y - 14, t('float.bombUp'), '#ffd93d');
       } else {
         this.addScore(300);
         this.showFloat(pickup.x, pickup.y - 14, '+300', '#ffd93d');
@@ -914,7 +931,7 @@ export class GameScene extends Phaser.Scene {
       this.invulnUntil = this.gameTime + 1300;
       this.shieldRing.setVisible(false);
       this.showRing(this.player.x, this.player.y, 0.5, 0x5affa8, 480);
-      this.showFloat(this.player.x, this.player.y - 40, 'SHIELD DOWN', '#5affa8');
+      this.showFloat(this.player.x, this.player.y - 40, t('float.shieldDown'), '#5affa8');
       this.cameras.main.flash(110, 90, 255, 180, false);
       this.cameras.main.shake(160, 0.006);
       audio.play('shield', 0.7);
@@ -931,7 +948,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.flash(160, 255, 70, 90, false);
     this.spawnExplosion(this.player.x, this.player.y, 1.5);
     this.clearBulletsNear(this.player.x, this.player.y, 250);
-    this.showFloat(this.player.x, this.player.y - 46, 'HIT!', '#ff5c7a');
+    this.showFloat(this.player.x, this.player.y - 46, t('float.hit'), '#ff5c7a');
     this.updateStatsHud();
 
     if (this.lives <= 0) {
@@ -988,7 +1005,7 @@ export class GameScene extends Phaser.Scene {
     for (const enemy of targets) this.damageEnemy(enemy, 160);
     if (this.bossAlive) this.damageBoss(220);
     this.updateStatsHud();
-    this.showFloat(this.player.x, this.player.y - 70, 'BOMB!', '#ffd93d');
+    this.showFloat(this.player.x, this.player.y - 70, t('float.bomb'), '#ffd93d');
   }
 
   /* ------------------------------------------------------------------ */
@@ -1005,8 +1022,8 @@ export class GameScene extends Phaser.Scene {
   private startWave(n: number): void {
     this.wave = n;
     this.wavePhase = 'active';
-    this.waveText.setText(`WAVE ${n} / ${MAX_WAVES}`);
-    this.showBanner(`WAVE ${n}`, n >= MAX_WAVES ? 0xffd93d : 0x8ff6ff, 40);
+    this.waveText.setText(this.waveLabel());
+    this.showBanner('banner.wave', n >= MAX_WAVES ? 0xffd93d : 0x8ff6ff, 40, { n });
     this.planWave(n);
     audio.play('warning', 1.55);
     this.bg.setSpeed(1 + n * 0.03);
@@ -1089,13 +1106,14 @@ export class GameScene extends Phaser.Scene {
         this.wavePhase = 'intermission';
         this.nextWave = 0;
         this.waveTimer = this.gameTime + 1600;
-        this.showBanner('FINAL SQUAD DOWN', 0xffd93d, 28);
+        this.waveText.setText(this.waveLabel());
+        this.showBanner('banner.finalSquad', 0xffd93d, 28);
       } else {
         this.wavePhase = 'intermission';
         this.nextWave = this.wave + 1;
         this.waveTimer = this.gameTime + 1700;
-        this.showBanner('WAVE CLEARED', 0x8ff6ff, 28);
-        this.waveText.setText(`NEXT: WAVE ${this.nextWave} / ${MAX_WAVES}`);
+        this.showBanner('banner.waveCleared', 0x8ff6ff, 28);
+        this.waveText.setText(this.waveLabel());
       }
     }
   }
@@ -1103,7 +1121,7 @@ export class GameScene extends Phaser.Scene {
   private beginBossWarning(): void {
     this.wavePhase = 'warning';
     this.waveTimer = this.gameTime + 2900;
-    this.waveText.setText('DREADNOUGHT INBOUND');
+    this.waveText.setText(this.waveLabel());
     audio.play('warning');
     this.bg.setSpeed(1.45);
     this.warningGroup.setVisible(true).setAlpha(0).setScale(1);
@@ -1159,7 +1177,7 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.boss, () => this.hitPlayer());
 
     this.bossName.setVisible(true);
-    this.waveText.setText('BOSS');
+    this.waveText.setText(this.waveLabel());
     this.bossNextAimed = this.gameTime + 2500;
     this.bossNextRadial = this.gameTime + 4000;
 
@@ -1173,7 +1191,7 @@ export class GameScene extends Phaser.Scene {
         this.bossEntering = false;
         this.bossNextAimed = this.gameTime + 800;
         this.bossNextRadial = this.gameTime + 2600;
-        this.showBanner('DREADNOUGHT', 0xff4fd8, 36);
+        this.showBanner('boss.name', 0xff4fd8, 36);
       }
     });
     audio.play('warning', 0.8);
@@ -1195,7 +1213,7 @@ export class GameScene extends Phaser.Scene {
       this.cameras.main.shake(300, 0.01);
       this.cameras.main.flash(130, 255, 120, 255, false);
       this.showRing(boss.x, boss.y, 0.7, 0xff4fd8, 600);
-      this.showFloat(boss.x, boss.y + 80, `PHASE ${phase}`, '#ff9bf0');
+      this.showFloat(boss.x, boss.y + 80, t('banner.phase', { n: phase }), '#ff9bf0');
       audio.play('warning', 1.25);
     }
 
@@ -1284,7 +1302,7 @@ export class GameScene extends Phaser.Scene {
     this.bossName.setVisible(false);
     this.clearAllEnemyBullets();
     this.wavePhase = 'done';
-    this.waveText.setText('SECTOR CLEARED');
+    this.waveText.setText(this.waveLabel());
 
     const bx = this.boss.x;
     const by = this.boss.y;
@@ -1326,7 +1344,7 @@ export class GameScene extends Phaser.Scene {
     if (this.score > this.highScore) this.highScore = this.score;
     if (this.score > this.startHighScore) this.newRecord = true;
     this.scoreText.setText(this.score.toString().padStart(7, '0'));
-    this.highText.setText('HI ' + this.highScore.toString().padStart(7, '0'));
+    this.highText.setText(t('hud.high', { score: this.highScore.toString().padStart(7, '0') }));
     if (points >= 300) {
       gsap.fromTo(
         this.scoreText,
@@ -1343,7 +1361,9 @@ export class GameScene extends Phaser.Scene {
     }
     this.comboText
       .setVisible(true)
-      .setText(`CHAIN ×${this.multiplier.toFixed(1)}  ·  ${this.combo} KILLS`);
+      .setText(
+        t('hud.chain', { mult: this.multiplier.toFixed(1), kills: this.combo })
+      );
     gsap.fromTo(
       this.comboText,
       { scale: 1.3 },
@@ -1433,9 +1453,11 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private showBanner(content: string, color: number, size: number): void {
+  private showBanner(key: TKey, color: number, size: number, vars?: Record<string, string | number>): void {
+    this.bannerKey = key;
+    this.bannerVars = vars;
     this.banner
-      .setText(content)
+      .setText(t(key, vars))
       .setColor('#' + color.toString(16).padStart(6, '0'))
       .setFontSize(size)
       .setAlpha(0)
@@ -1460,14 +1482,52 @@ export class GameScene extends Phaser.Scene {
   /* ------------------------------------------------------------------ */
 
   private refreshSoundLabel(): void {
-    this.soundText.setText(audio.muted ? 'SND OFF' : 'SND ON');
+    this.soundText.setText(audio.muted ? t('hud.soundOff') : t('hud.soundOn'));
+  }
+
+  private waveLabel(): string {
+    if (this.wavePhase === 'warning') return t('hud.bossInbound');
+    if (this.wavePhase === 'boss') return t('hud.boss');
+    if (this.wavePhase === 'done') return t('hud.sectorCleared');
+    if (this.wavePhase === 'active') {
+      return t('hud.wave', { n: this.wave, max: MAX_WAVES });
+    }
+    if (this.wave === 0) return t('hud.wave', { n: 1, max: MAX_WAVES });
+    if (this.nextWave > 0) return t('hud.nextWave', { n: this.nextWave, max: MAX_WAVES });
+    return t('hud.wave', { n: this.wave, max: MAX_WAVES });
+  }
+
+  private refreshLanguage(): void {
+    this.scoreLabel?.setText(t('hud.score'));
+    this.highText?.setText(
+      t('hud.high', { score: this.highScore.toString().padStart(7, '0') })
+    );
+    this.waveText?.setText(this.waveLabel());
+    this.weaponText?.setText(t('hud.weapon', { n: this.weapon }));
+    this.shieldText?.setText(t('hud.shieldOnline'));
+    this.bombLabelText?.setText(t('hud.bomb'));
+    this.pauseText?.setText(t('hud.pause'));
+    this.hint?.setText(t('hud.hint'));
+    this.warningTitle?.setText(t('warning.title'));
+    this.warningSub?.setText(t('warning.sub'));
+    this.bossName?.setText(t('boss.name'));
+    this.refreshSoundLabel();
+    if (this.comboText?.visible) {
+      this.comboText.setText(
+        t('hud.chain', { mult: this.multiplier.toFixed(1), kills: this.combo })
+      );
+    }
+    if (this.banner.visible && this.bannerKey) {
+      this.banner.setText(t(this.bannerKey, this.bannerVars));
+    }
+    this.panelRefresh?.();
   }
 
   private updateStatsHud(): void {
     for (let i = 0; i < this.lifeIcons.length; i++) {
       this.lifeIcons[i].setVisible(i < this.lives);
     }
-    this.weaponText.setText('WPN LV ' + this.weapon);
+    this.weaponText.setText(t('hud.weapon', { n: this.weapon }));
     this.shieldText.setVisible(this.shield);
     this.bombCountText.setText('×' + this.bombs);
     const active = this.bombs > 0;
@@ -1507,6 +1567,7 @@ export class GameScene extends Phaser.Scene {
     if (this.pausePanel) {
       const panel = this.pausePanel;
       this.pausePanel = undefined;
+      this.panelRefresh = undefined;
       gsap.killTweensOf(panel);
       panel.destroy();
     }
@@ -1520,12 +1581,12 @@ export class GameScene extends Phaser.Scene {
     frame.fillStyle(0x061224, 0.96).fillRoundedRect(-176, -186, 352, 372, 16);
     frame.lineStyle(2, 0x39f5ff, 0.85).strokeRoundedRect(-176, -186, 352, 372, 16);
     frame.fillStyle(0x39f5ff, 0.8).fillRect(-60, -118, 120, 2);
-    const title = addText(this, 0, -146, 'PAUSED', 36, '#bff8ff', 0.5).setLetterSpacing(5);
+    const title = addText(this, 0, -146, t('pause.title'), 36, '#bff8ff', 0.5).setLetterSpacing(5);
     const score = addText(
       this,
       0,
       -80,
-      `SCORE  ${this.score.toString().padStart(7, '0')}`,
+      t('pause.score', { score: this.score.toString().padStart(7, '0') }),
       15,
       '#ffd93d',
       0.5
@@ -1535,7 +1596,7 @@ export class GameScene extends Phaser.Scene {
       y: 10,
       w: 240,
       h: 52,
-      label: 'RESUME',
+      label: t('pause.resume'),
       accent: 0x39f5ff,
       onClick: () => this.resumeGame()
     });
@@ -1544,14 +1605,24 @@ export class GameScene extends Phaser.Scene {
       y: 78,
       w: 240,
       h: 48,
-      label: 'ABANDON MISSION',
+      label: t('pause.abandon'),
       accent: 0xff4fd8,
       filled: false,
       fontSize: 16,
       onClick: () => this.toMenu()
     });
-    const hint = addText(this, 0, 140, 'P / ESC  —  RESUME', 11, '#6f93a8', 0.5).setLetterSpacing(2);
-    panel.add([dim, frame, title, score, resume, menu, hint]);
+    const hint = addText(this, 0, 140, t('pause.hint'), 11, '#6f93a8', 0.5).setLetterSpacing(2);
+    const lang = makeLangToggle(this, 0, 270, 11);
+    const refresh = (): void => {
+      title.setText(t('pause.title'));
+      score.setText(t('pause.score', { score: this.score.toString().padStart(7, '0') }));
+      setButtonLabel(resume, t('pause.resume'));
+      setButtonLabel(menu, t('pause.abandon'));
+      hint.setText(t('pause.hint'));
+    };
+    this.panelRefresh = refresh;
+    refresh();
+    panel.add([dim, frame, title, score, resume, menu, hint, lang.container]);
     this.pausePanel = panel;
     gsap.fromTo(panel, { alpha: 0 }, { alpha: 1, duration: 0.2 });
     gsap.fromTo(frame, { scaleX: 0.92, scaleY: 0.92 }, { scaleX: 1, scaleY: 1, duration: 0.25, ease: 'back.out(1.4)' });
@@ -1583,7 +1654,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.highScore = Math.max(this.highScore, this.score);
-    this.highText.setText('HI ' + this.highScore.toString().padStart(7, '0'));
+    this.highText.setText(t('hud.high', { score: this.highScore.toString().padStart(7, '0') }));
 
     this.time.delayedCall(victory ? 500 : 900, () => this.showEndPanel(victory));
   }
@@ -1605,36 +1676,48 @@ export class GameScene extends Phaser.Scene {
       this,
       0,
       -218,
-      victory ? 'SECTOR 07  //  CLEARED' : 'MISSION REPORT  //  FAILED',
+      victory ? t('end.clearedEyebrow') : t('end.failedEyebrow'),
       10,
       victory ? '#8ff6ff' : '#ffb3c0',
       0.5
     ).setLetterSpacing(3);
-    const title = addText(this, 0, -150, victory ? 'VICTORY' : 'GAME OVER', 36, accentCss, 0.5).setLetterSpacing(4);
+    const title = addText(
+      this,
+      0,
+      -150,
+      victory ? t('end.victory') : t('end.gameover'),
+      36,
+      accentCss,
+      0.5
+    ).setLetterSpacing(4);
     const killsText = addText(
       this,
       0,
       -108,
-      `WAVE ${Math.max(1, this.wave)}  ·  ${this.kills} KILLS  ·  ${this.weapon} WEAPON`,
+      t('end.stats', {
+        wave: Math.max(1, this.wave),
+        kills: this.kills,
+        weapon: this.weapon
+      }),
       11,
       '#8fb6c9',
       0.5
     ).setLetterSpacing(1);
 
-    const scoreLabel = addText(this, 0, -58, 'FINAL SCORE', 11, '#7fb8c9', 0.5).setLetterSpacing(3);
+    const scoreLabel = addText(this, 0, -58, t('end.finalScore'), 11, '#7fb8c9', 0.5).setLetterSpacing(3);
     const scoreValue = addText(this, 0, -34, this.score.toString(), 42, '#ffffff', 0.5);
     const highLabel = addText(
       this,
       0,
       26,
-      `HIGH SCORE  ${this.highScore.toString().padStart(7, '0')}`,
+      t('end.highScore', { score: this.highScore.toString().padStart(7, '0') }),
       13,
       '#ffd93d',
       0.5
     ).setLetterSpacing(1);
     let recordText: Phaser.GameObjects.Text | undefined;
     if (this.newRecord && this.score > 0) {
-      recordText = addText(this, 0, 56, '★  NEW RECORD  ★', 13, '#ffd93d', 0.5).setLetterSpacing(2);
+      recordText = addText(this, 0, 56, t('end.newRecord'), 13, '#ffd93d', 0.5).setLetterSpacing(2);
     }
 
     const again = makeButton(this, {
@@ -1642,7 +1725,7 @@ export class GameScene extends Phaser.Scene {
       y: 120,
       w: 248,
       h: 54,
-      label: victory ? 'FLY AGAIN' : 'REDEPLOY',
+      label: victory ? t('end.flyAgain') : t('end.redeploy'),
       accent: 0x39f5ff,
       onClick: () => this.restartGame()
     });
@@ -1651,13 +1734,35 @@ export class GameScene extends Phaser.Scene {
       y: 184,
       w: 248,
       h: 46,
-      label: 'MAIN MENU',
+      label: t('end.menu'),
       accent: 0xff4fd8,
       filled: false,
       fontSize: 17,
       onClick: () => this.toMenu()
     });
-    const hint = addText(this, 0, 222, 'R / ENTER  —  REDEPLOY', 10, '#6f93a8', 0.5).setLetterSpacing(2);
+    const hint = addText(this, 0, 222, t('end.hint'), 10, '#6f93a8', 0.5).setLetterSpacing(2);
+    const lang = makeLangToggle(this, 0, 300, 11);
+    const refresh = (): void => {
+      eyebrow.setText(victory ? t('end.clearedEyebrow') : t('end.failedEyebrow'));
+      title.setText(victory ? t('end.victory') : t('end.gameover'));
+      killsText.setText(
+        t('end.stats', {
+          wave: Math.max(1, this.wave),
+          kills: this.kills,
+          weapon: this.weapon
+        })
+      );
+      scoreLabel.setText(t('end.finalScore'));
+      highLabel.setText(
+        t('end.highScore', { score: this.highScore.toString().padStart(7, '0') })
+      );
+      recordText?.setText(t('end.newRecord'));
+      setButtonLabel(again, victory ? t('end.flyAgain') : t('end.redeploy'));
+      setButtonLabel(menu, t('end.menu'));
+      hint.setText(t('end.hint'));
+    };
+    this.panelRefresh = refresh;
+    refresh();
 
     const children: Phaser.GameObjects.GameObject[] = [
       dim,
@@ -1670,7 +1775,8 @@ export class GameScene extends Phaser.Scene {
       highLabel,
       again,
       menu,
-      hint
+      hint,
+      lang.container
     ];
     if (recordText) children.push(recordText);
     panel.add(children);
