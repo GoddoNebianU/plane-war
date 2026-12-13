@@ -91,7 +91,7 @@ src/
 Measured on the committed tree:
 
 - `bun run build` passes with zero TypeScript errors: 663 modules transformed, `dist/` is 1.6 MB (Phaser chunk 1.48 MB, 340 kB gzip).
-- The production build was served with `vite preview` and played in Chromium at a 432×768 portrait viewport. The screenshots above are captured from that build: title screen, wave combat (score 345, chain ×1.2, two kills), and the DREADNOUGHT.
+- The production build was served with `vite preview` and played in Chromium, rendered at 432×768. The screenshots above come from that build: title screen, wave combat (score 345, chain ×1.2, two kills), and the DREADNOUGHT during the boss smoke test.
 - A live run reached wave 2 with 20 kills and 3,440 points, then exercised the game-over and redeploy flow. A scripted smoke test through the `window.__NEON_GAME` handle confirmed the boss warning, spawn, damage phases and victory screen.
 - There is no separate unit-test suite; `bun run build` (typecheck plus bundle) is the release gate.
 
