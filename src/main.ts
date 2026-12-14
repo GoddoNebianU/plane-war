@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from './background';
 import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
+import { LevelSelectScene } from './scenes/LevelSelectScene';
 import { GameScene } from './scenes/GameScene';
 
 const game = new Phaser.Game({
@@ -28,7 +29,7 @@ const game = new Phaser.Game({
     powerPreference: 'high-performance'
   },
   fps: { target: 60 },
-  scene: [BootScene, MenuScene, GameScene]
+  scene: [BootScene, MenuScene, LevelSelectScene, GameScene]
 });
 
 declare global {

@@ -4,6 +4,7 @@ import { audio } from '../audio';
 import { GAME_WIDTH, createBackground, type Background } from '../background';
 import { t, onLangChange } from '../i18n';
 import { addText, makeButton, makeLangToggle, setButtonLabel, textStyle } from '../ui';
+import { bestOverall, loadProgress } from '../progress';
 
 const W = GAME_WIDTH;
 
@@ -23,6 +24,7 @@ export class MenuScene extends Phaser.Scene {
   private highText!: Phaser.GameObjects.Text;
   private topScore!: Phaser.GameObjects.Text;
   private procedural!: Phaser.GameObjects.Text;
+  private campaign!: Phaser.GameObjects.Text;
   private playButton!: Phaser.GameObjects.Container;
   private highValue = 0;
   private langUnsub?: () => void;
@@ -65,6 +67,7 @@ export class MenuScene extends Phaser.Scene {
       .setLetterSpacing(2);
 
     this.subtitle = addText(this, W / 2, 192, t('menu.subtitle'), 14, '#bff8ff', 0.5).setLetterSpacing(7);
+    this.campaign = addText(this, W / 2, 238, t('menu.campaign'), 9, '#7fb8c9', 0.5).setLetterSpacing(1);
 
     const line = this.add.graphics();
     line.lineStyle(1, 0x39f5ff, 0.55);
@@ -110,11 +113,7 @@ export class MenuScene extends Phaser.Scene {
     this.controlsFire = addText(this, W / 2, controlsY + 26, t('menu.autofire'), 13, '#7fb8c9', 0.5);
     this.controlsBomb = addText(this, W / 2, controlsY + 50, t('menu.bombPause'), 13, '#7fb8c9', 0.5);
 
-    try {
-      this.highValue = Number(localStorage.getItem('neonwing.highscore') ?? 0) || 0;
-    } catch {
-      this.highValue = 0;
-    }
+    this.highValue = bestOverall(loadProgress());
     this.highText = addText(
       this,
       W / 2,
@@ -248,6 +247,7 @@ export class MenuScene extends Phaser.Scene {
     );
     this.topScore.setText(t('menu.topRecord'));
     this.procedural.setText(t('menu.procedural'));
+    this.campaign.setText(t('menu.campaign'));
     setButtonLabel(this.playButton, t('menu.launch'));
     this.refreshSoundLabel();
   }
@@ -260,7 +260,7 @@ export class MenuScene extends Phaser.Scene {
     audio.play('pickup', 1.25);
     this.cameras.main.flash(220, 120, 245, 255, false);
     this.cameras.main.shake(180, 0.004);
-    this.time.delayedCall(120, () => this.scene.start('Game'));
+    this.time.delayedCall(120, () => this.scene.start('LevelSelect'));
   }
 
   update(_time: number, delta: number): void {

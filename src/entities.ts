@@ -1,10 +1,32 @@
 import Phaser from 'phaser';
+import { ENEMIES, enemyHp, enemySpeed, type EnemyDef, type EnemyKind } from './content/enemies';
 
-export type EnemyKind = 'diver' | 'swayer' | 'gunner' | 'kamikaze';
 export type PickupKind = 'weapon' | 'shield' | 'bomb';
+
+export interface BulletOptions {
+  scale?: number;
+  tint?: number;
+  pierce?: number;
+  splash?: number;
+  homing?: boolean;
+  /** Lifetime in ms; 0 means until it leaves the screen. */
+  life?: number;
+  /** Explode into a radial burst after this many ms (bomber shells). */
+  burst?: number;
+  burstCount?: number;
+  bulletSpeed?: number;
+}
 
 export class Bullet extends Phaser.Physics.Arcade.Image {
   dmg = 0;
+  pierce = 0;
+  splash = 0;
+  homing = false;
+  life = 0;
+  burst = 0;
+  burstCount = 0;
+  bulletSpeed = 0;
+  hits = new Set<number>();
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, 'bullet-player');
@@ -17,23 +39,31 @@ export class Bullet extends Phaser.Physics.Arcade.Image {
     vy: number,
     texture: string,
     dmg: number,
-    scale = 1,
-    tint = 0xffffff
+    options: BulletOptions = {}
   ): void {
+    const scale = options.scale ?? 1;
     this.enableBody(true, x, y, true, true);
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.enable = true;
     body.setAllowGravity(false);
-    body.setSize(10, 10, true);
+    body.setSize(Math.max(6, 10 * scale), Math.max(6, 10 * scale), true);
     this.setTexture(texture)
       .setScale(scale)
-      .setTint(tint)
+      .setTint(options.tint ?? 0xffffff)
       .setActive(true)
       .setVisible(true)
       .setDepth(52)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(1);
     this.dmg = dmg;
+    this.pierce = options.pierce ?? 0;
+    this.splash = options.splash ?? 0;
+    this.homing = options.homing ?? false;
+    this.life = options.life ?? 0;
+    this.burst = options.burst ?? 0;
+    this.burstCount = options.burstCount ?? 0;
+    this.bulletSpeed = options.bulletSpeed ?? Math.hypot(vx, vy);
+    this.hits.clear();
     this.setVelocity(vx, vy);
     this.setRotation(Math.atan2(vy, vx) + Math.PI / 2);
   }
@@ -43,72 +73,93 @@ export class Bullet extends Phaser.Physics.Arcade.Image {
   }
 }
 
+let nextEnemyUid = 1;
+
 export class Enemy extends Phaser.Physics.Arcade.Image {
+  uid = 0;
   kind: EnemyKind = 'diver';
+  def: EnemyDef = ENEMIES.diver;
   hp = 1;
   maxHp = 1;
   speed = 100;
   scoreValue = 100;
+  xp = 1;
   spawnX = 0;
   age = 0;
-  amp = 60;
-  ampFreq = 2;
   phase = 0;
+  amp = 55;
+  ampFreq = 1.8;
   targetY = 200;
-  fireAt = 0;
-  mode: 'enter' | 'hold' | 'dive' = 'enter';
+  fireTimer = 0;
+  orbitAngle = 0;
+  orbitSpeed = 0;
+  orbitCenterX = 0;
+  orbitCenterY = 0;
+  orbitRadius = 60;
+  dir = 1;
   diveVx = 0;
   diveVy = 0;
+  mode: 'enter' | 'hold' | 'dive' | 'charge' = 'enter';
+  telegraphing = false;
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
     super(scene, x, y, 'enemy-diver');
   }
 
-  resetEnemy(kind: EnemyKind, x: number, y: number, wave: number): void {
+  resetEnemy(kind: EnemyKind, x: number, y: number, hpMult: number, speedMult: number): void {
+    const def = ENEMIES[kind];
+    this.uid = nextEnemyUid++;
     this.kind = kind;
-    this.hp = this.maxHp = enemyHp(kind, wave);
-    this.speed = enemySpeed(kind, wave);
-    this.scoreValue = enemyScore(kind);
+    this.def = def;
+    this.hp = this.maxHp = enemyHp(def, hpMult);
+    this.speed = enemySpeed(def, speedMult);
+    this.scoreValue = def.score;
+    this.xp = def.xp;
     this.spawnX = x;
     this.age = 0;
-    this.fireAt = kind === 'gunner' ? 900 : kind === 'swayer' ? 1700 : 999999;
-    this.mode = 'enter';
-    this.targetY = kind === 'gunner' ? 150 + Math.random() * 110 : 0;
-    this.amp = kind === 'swayer' ? 55 + Math.random() * 65 : 0;
-    this.ampFreq = 1.6 + Math.random() * 1.1;
     this.phase = Math.random() * Math.PI * 2;
+    this.amp = 52 + Math.random() * 44;
+    this.ampFreq = 1.5 + Math.random() * 0.7;
+    this.fireTimer = def.fireInterval * (0.55 + Math.random() * 0.6);
+    this.mode = 'enter';
+    this.telegraphing = false;
+    this.dir = Math.random() < 0.5 ? -1 : 1;
     this.diveVx = 0;
     this.diveVy = 0;
+    this.orbitAngle = Math.random() * Math.PI * 2;
+    this.orbitCenterX = x;
+    this.orbitCenterY = -40;
+    this.orbitRadius = 46 + Math.random() * 26;
+    this.orbitSpeed = (0.0009 + Math.random() * 0.0004) * (Math.random() < 0.5 ? -1 : 1);
+    this.targetY =
+      def.movement === 'hold'
+        ? 150 + Math.random() * 110
+        : def.movement === 'snipe'
+          ? 110 + Math.random() * 70
+          : def.movement === 'drift'
+            ? 120 + Math.random() * 110
+            : def.movement === 'strafe'
+              ? 130 + Math.random() * 80
+              : def.movement === 'lancer'
+                ? 150 + Math.random() * 90
+                : 0;
 
     this.enableBody(true, x, y, true, true);
     const body = this.body as Phaser.Physics.Arcade.Body;
     body.enable = true;
     body.setAllowGravity(false);
-    this.setTexture(`enemy-${kind}`)
+    this.setTexture(def.texture)
       .setActive(true)
       .setVisible(true)
       .setAlpha(1)
-      .setScale(1)
+      .setScale(def.scale)
       .setDepth(30)
       .clearTint()
       .setRotation(0)
       .setBlendMode(Phaser.BlendModes.NORMAL);
     this.setVelocity(0, 0);
-
-    switch (kind) {
-      case 'diver':
-        body.setCircle(15, 10, 12);
-        break;
-      case 'swayer':
-        body.setCircle(17, 12, 7);
-        break;
-      case 'gunner':
-        body.setCircle(23, 10, 6);
-        break;
-      case 'kamikaze':
-        body.setCircle(11, 7, 15);
-        break;
-    }
+    const radius = def.hitRadius;
+    body.setCircle(radius, this.width / 2 - radius, this.height / 2 - radius);
   }
 
   kill(): void {
@@ -150,46 +201,5 @@ export class Pickup extends Phaser.Physics.Arcade.Image {
 
   kill(): void {
     this.disableBody(true, true);
-  }
-}
-
-export function enemyHp(kind: EnemyKind, wave: number): number {
-  const scale = 1 + Math.max(0, wave - 1) * 0.13;
-  switch (kind) {
-    case 'diver':
-      return Math.round(18 * scale);
-    case 'swayer':
-      return Math.round(26 * scale);
-    case 'gunner':
-      return Math.round(95 * scale);
-    case 'kamikaze':
-      return Math.round(16 * scale);
-  }
-}
-
-export function enemySpeed(kind: EnemyKind, wave: number): number {
-  const boost = Math.min(70, Math.max(0, wave - 1) * 9);
-  switch (kind) {
-    case 'diver':
-      return 115 + boost;
-    case 'swayer':
-      return 70 + boost * 0.55;
-    case 'gunner':
-      return 70 + boost * 0.3;
-    case 'kamikaze':
-      return 150 + boost;
-  }
-}
-
-export function enemyScore(kind: EnemyKind): number {
-  switch (kind) {
-    case 'diver':
-      return 100;
-    case 'swayer':
-      return 150;
-    case 'gunner':
-      return 350;
-    case 'kamikaze':
-      return 130;
   }
 }

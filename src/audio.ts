@@ -189,6 +189,31 @@ function synthWarning(): string {
   return encodeWav(b);
 }
 
+function synthLaser(): string {
+  const b = makeBuffer(0.34);
+  addTone(b, 0, 0.3, 1900, { type: 'saw', volume: 0.14, slideTo: 320, release: 1.8 });
+  addTone(b, 0, 0.24, 950, { type: 'square', volume: 0.08, slideTo: 180, release: 2 });
+  addNoise(b, 0, 0.12, 0.06, 2.4, 41);
+  return encodeWav(b);
+}
+
+function synthMissile(): string {
+  const b = makeBuffer(0.3);
+  addNoise(b, 0, 0.26, 0.16, 1.8, 53);
+  addTone(b, 0, 0.24, 240, { type: 'saw', volume: 0.1, slideTo: 90, release: 2 });
+  return encodeWav(b);
+}
+
+function synthUpgrade(): string {
+  const b = makeBuffer(0.7);
+  const notes = [659.25, 880, 1174.66];
+  notes.forEach((f, i) => {
+    addTone(b, i * 0.08, 0.34, f, { type: 'triangle', volume: 0.16, release: 1.4 });
+    addTone(b, i * 0.08, 0.34, f * 2, { type: 'sine', volume: 0.05, release: 2 });
+  });
+  return encodeWav(b);
+}
+
 function synthShield(): string {
   const b = makeBuffer(0.45);
   addTone(b, 0, 0.4, 600, { type: 'sine', volume: 0.18, slideTo: 1600, release: 1.2 });
@@ -303,6 +328,9 @@ type SfxName =
   | 'bomb'
   | 'warning'
   | 'shield'
+  | 'laser'
+  | 'missile'
+  | 'upgrade'
   | 'gameover'
   | 'victory';
 
@@ -315,6 +343,9 @@ const SFX_VOLUME: Record<SfxName, number> = {
   bomb: 0.55,
   warning: 0.4,
   shield: 0.4,
+  laser: 0.32,
+  missile: 0.26,
+  upgrade: 0.42,
   gameover: 0.5,
   victory: 0.5
 };
@@ -351,6 +382,9 @@ class GameAudio {
       ['bomb', synthBomb],
       ['warning', synthWarning],
       ['shield', synthShield],
+      ['laser', synthLaser],
+      ['missile', synthMissile],
+      ['upgrade', synthUpgrade],
       ['gameover', synthGameOver],
       ['victory', synthVictory]
     ];
